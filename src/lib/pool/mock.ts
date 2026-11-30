@@ -1,6 +1,6 @@
 import { previewFee } from "../fee";
 import { USDG_DECIMALS } from "../../../config/allowlist";
-import { formatAmount, isEvmAddress, isMockShieldedAddress } from "../format";
+import { formatAmount, isEvmAddress, isMockShieldedAddress, plainAmount } from "../format";
 import type {
   ActionKind,
   ActionResult,
@@ -286,8 +286,8 @@ export class MockPoolClient implements PoolClient {
     return items.map((a) => ({
       date: new Date(a.createdAt).toISOString(),
       kind: a.kind,
-      amount: formatAmount(a.amount, USDG_DECIMALS, { min: 2 }),
-      fee: formatAmount(a.fee, USDG_DECIMALS, { min: 2 }),
+      amount: plainAmount(a.amount, USDG_DECIMALS),
+      fee: plainAmount(a.fee, USDG_DECIMALS),
       publicHash: a.hash,
       commitment: a.commitment ?? "",
       counterparty: a.counterparty ?? "",

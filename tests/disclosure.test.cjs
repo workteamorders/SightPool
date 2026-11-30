@@ -1,31 +1,20 @@
 require("./register.cjs");
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
-const { encryptPackage, decryptPackage, parseEnvelope, toCsv, toJson, NO_VIEW_KEY_BANNER, KDF, passwordProblem } = require("../src/lib/disclosure.ts");
+const { encryptPackage, decryptPackage, parseEnvelope, NO_VIEW_KEY_BANNER, KDF, passwordProblem } = require("../src/lib/disclosure.ts");
+const { buildPackage, packageToJson } = require("../src/lib/report.ts");
 
 const recs = [
   { date: "2026-11-22T10:00:00.000Z", kind: "shield", amount: "20.00", fee: "0.00", publicHash: "mock-0xabc", commitment: "mock-c-1", counterparty: "", label: "mock" },
-  { date: "2026-11-22T11:00:00.000Z", kind: "transfer", amount: "5.00", fee: "0.5175", publicHash: "mock-0xdef", commitment: "mock-c-2", counterparty: "=HYPERLINK(\"x\")", label: "mock" },
 ];
-const meta = { generatedAt: "2026-11-22T12:00:00.000Z", product: "Test" };
+const meta = { generatedAt: "2026-11-22T12:00:00.000Z", product: "Test", account: null, period: { from: null, to: null } };
 
-test("CSV carries the no-view-key notice and neutralises formulas", () => {
-  const csv = toCsv(recs, meta);
-  assert.ok(csv.includes(NO_VIEW_KEY_BANNER));
-  assert.ok(csv.includes(`"'=HYPERLINK(""x"")"`));
-  assert.equal(csv.trim().split("\n").length, 2 + 1 + 2);
-});
-
-test("JSON carries the notice and labels", () => {
-  const j = JSON.parse(toJson(recs, meta));
-  assert.equal(j.notice, NO_VIEW_KEY_BANNER);
-  assert.equal(j.label, "mock");
-  assert.equal(j.records.length, 2);
-  assert.ok(!/view.?key"\s*:/i.test(toJson(recs, meta)), "no field named like a view key");
+test("the banner says there is no view key", () => {
+  assert.match(NO_VIEW_KEY_BANNER, /does not offer a view-only key/);
 });
 
 test("encrypt → decrypt round trip, with recorded parameters", async () => {
-  const plain = toJson(recs, meta);
+  const plain = packageToJson(await buildPackage(recs, meta));
   const env = await encryptPackage(plain, "correct horse battery", "application/json");
   assert.equal(env.kdf.iterations, KDF.iterations);
   assert.equal(env.kdf.hash, "SHA-256");

@@ -46,6 +46,10 @@ Any option also needs the protocol's written permission for a third-party front-
 - Update `pnpm nowrite:check` to allow exactly the new, reviewed call sites, and nothing else.
 - Re-run Gate X (docs, chain ID, code, implementation slots, ABIs) on the day of release.
 
+## 4b. Checking a package against the chain (not written)
+
+`/verify/` checks a disclosure package for consistency only. With a real build, each public hash in a package could also be looked up through read-only calls (receipt exists, block time, the pool address it touched) and shown beside the package's own claim. That needs the transaction format and event shapes from published source (section 2), a rule for what to do when the chain is unreachable (show "not compared", never pass), and a statement on what the lookup reveals to the RPC provider. Nothing for it exists today.
+
 ## 5. Questions to send to RAIL20 (through the owner)
 
 1. May a third-party front-end call the hosted relayer API? Under what terms and rate limits?

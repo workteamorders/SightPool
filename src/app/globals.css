@@ -1386,3 +1386,21 @@
     padding-bottom: max(var(--sp-4), env(safe-area-inset-bottom));
   }
 }
+
+/* Printing the cover sheet of a disclosure package: only the sheet, on the paper's own colours. Everything that is
+   neither the sheet, inside it, nor a parent of it is removed from the layout, so no blank pages are left behind. */
+@media print {
+  body:has(.print-sheet) *:not(.print-sheet, .print-sheet *, :has(.print-sheet)) {
+    display: none !important;
+  }
+  .print-sheet {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .print-sheet::after {
+    display: none;
+  }
+}

@@ -28,6 +28,9 @@ export function formatAmount(raw: bigint, decimals: number, opts: { min?: number
   return `${neg ? "-" : ""}${w}${frac ? "." + frac : ""}`;
 }
 
+/** A plain decimal for files that spreadsheets and tax tools read: no thousands separators, at least two decimals. */
+export const plainAmount = (raw: bigint, decimals: number) => formatAmount(raw, decimals, { min: 2 }).replace(/,/g, "");
+
 export const shortHex = (h: string, head = 6, tail = 4) => (h.length <= head + tail + 1 ? h : `${h.slice(0, head)}…${h.slice(-tail)}`);
 
 export function isEvmAddress(s: string): boolean {

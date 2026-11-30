@@ -1,5 +1,3 @@
-import type { DisclosureRecord } from "./pool/types";
-
 /**
  * Disclosure package: a record of your own activity, assembled by you. It is not a cryptographic view key.
  * Optional password encryption uses WebCrypto: PBKDF2-SHA-256 (310,000 iterations, 16-byte salt) derives an
@@ -10,31 +8,6 @@ export const KDF = { name: "PBKDF2", hash: "SHA-256", iterations: 310_000, saltB
 export const CIPHER = { name: "AES-GCM", length: 256, ivBytes: 12 } as const;
 export const NO_VIEW_KEY_BANNER =
   "This protocol build does not offer a view-only key. This package is a user-assembled record, not a cryptographic view key.";
-
-const COLUMNS: (keyof DisclosureRecord)[] = ["date", "kind", "amount", "fee", "publicHash", "commitment", "counterparty", "label"];
-
-const csvCell = (v: string) => {
-  /* Neutralise spreadsheet formula injection and quote everything. */
-  const cell = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
-  return `"${cell.replace(/"/g, '""')}"`;
-};
-
-export function toCsv(records: DisclosureRecord[], meta: { generatedAt: string; product: string }): string {
-  const head = [
-    `# ${meta.product} disclosure package (mock data). Generated ${meta.generatedAt}.`,
-    `# ${NO_VIEW_KEY_BANNER}`,
-  ];
-  const rows = records.map((r) => COLUMNS.map((c) => csvCell(String(r[c]))).join(","));
-  return [...head, COLUMNS.join(","), ...rows].join("\n") + "\n";
-}
-
-export function toJson(records: DisclosureRecord[], meta: { generatedAt: string; product: string }): string {
-  return JSON.stringify(
-    { kind: "disclosure-package", label: "mock", product: meta.product, generatedAt: meta.generatedAt, notice: NO_VIEW_KEY_BANNER, records },
-    null,
-    2,
-  );
-}
 
 export interface Envelope {
   kind: "encrypted-disclosure-package";
@@ -108,10 +81,12 @@ export function parseEnvelope(text: string): Envelope | null {
   }
 }
 
-/** Export log entry: time, format, count and whether it was encrypted. No content, no password, no key. */
+/** Export log entry: time, format, count, whether it was encrypted and the first 12 characters of the fingerprint
+ *  (so a package can be recognised later when someone asks "which one?"). No content, no password, no key. */
 export interface ExportLogEntry {
   at: number;
   format: "csv" | "json";
   records: number;
   encrypted: boolean;
+  fp?: string;
 }

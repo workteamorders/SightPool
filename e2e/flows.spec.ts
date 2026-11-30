@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 
 const acceptTos = async (page: Page) => {
@@ -129,6 +130,148 @@ test("disclosure package: no-view-key banner, encrypted download, log without co
   expect(stored).not.toMatch(/view.?key/i);
 });
 
+const shieldOnce = async (page: Page, amount: string) => {
+  await shield(page, amount);
+  await page.getByRole("button", { name: `Shield ${amount}.00 USDG` }).click();
+  const dlg = page.getByRole("dialog", { name: "Before you continue" });
+  const done = page.getByRole("heading", { name: /recorded/ });
+  await expect(dlg.or(done)).toBeVisible({ timeout: 10_000 });
+  if (await dlg.isVisible()) await acceptTos(page);
+  await expect(done).toBeVisible({ timeout: 10_000 });
+};
+
+const prepareDownload = async (page: Page, format: "CSV" | "JSON", encrypted: boolean) => {
+  await page.goto("/app/keys/");
+  await page.getByRole("radio", { name: new RegExp(`^${format}`) }).check();
+  const sw = page.getByRole("switch", { name: "Encrypt with a password" });
+  if (!encrypted && (await sw.getAttribute("aria-checked")) === "true") await sw.click();
+  if (encrypted) await page.getByLabel("Password", { exact: true }).fill("a long enough passphrase");
+  const [dl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Prepare package" }).click()]);
+  const text = readFileSync((await dl.path()) as string, "utf8");
+  const fingerprint = ((await page.getByTestId("fingerprint").textContent()) ?? "").replace(/\s/g, "");
+  return { text, fingerprint, name: dl.suggestedFilename() };
+};
+
+const openOnCheckPage = async (page: Page, name: string, text: string, expected?: string, password?: string) => {
+  await page.goto("/verify/");
+  await page.getByLabel("Package file").setInputFiles({ name, mimeType: "application/octet-stream", buffer: Buffer.from(text) });
+  if (expected) await page.getByLabel("Fingerprint from the sender").fill(expected);
+  if (password) {
+    await page.getByRole("button", { name: "Check package" }).click();
+    await page.getByLabel("Package password").fill(password);
+  }
+  await page.getByRole("button", { name: "Check package" }).click();
+  return page.getByTestId("check-result");
+};
+
+test("report: cover sheet with a fingerprint, totals, and the check page agrees with it", async ({ page }) => {
+  await shieldOnce(page, "30");
+  await shieldOnce(page, "12");
+  const { text, fingerprint, name } = await prepareDownload(page, "JSON", false);
+  expect(name).toMatch(/^disclosure-package-mock-\d{4}-\d{2}-\d{2}\.json$/);
+  expect(fingerprint).toMatch(/^[0-9a-f]{64}$/);
+  const sheet = page.locator(".print-sheet");
+  await expect(sheet).toContainText("Disclosure package · cover sheet");
+  await expect(sheet).toContainText("Shields");
+  await expect(sheet).toContainText("2 · 42.00 USDG");
+  await expect(sheet).toContainText("Mock");
+  const j = JSON.parse(text);
+  expect(j.v).toBe(2);
+  expect(j.fingerprint.value).toBe(fingerprint);
+  expect(j.summary.byKind.shield).toEqual({ count: 2, amount: "42.00", fee: "0.00" });
+
+  /* Without the sender's fingerprint: consistent, but only a note, never a pass */
+  const res = await openOnCheckPage(page, name, text);
+  await expect(res).toHaveAttribute("data-overall", "consistent");
+  await expect(res.getByText("Consistent, but not compared with the sender's fingerprint")).toBeVisible();
+  await expect(res.locator('[data-check="expected"]')).toHaveAttribute("data-status", "warn");
+  expect(((await res.getByTestId("computed-fingerprint").textContent()) ?? "").replace(/\s/g, "")).toBe(fingerprint);
+
+  /* With it, in capitals and with spaces */
+  const ok = await openOnCheckPage(page, name, text, fingerprint.toUpperCase().replace(/(.{8})/g, "$1 "));
+  await expect(ok).toHaveAttribute("data-overall", "consistent");
+  await expect(ok.getByText("Consistent, and it matches the fingerprint you were given")).toBeVisible();
+
+  /* Someone else's fingerprint */
+  const other = await openOnCheckPage(page, name, text, "0".repeat(64));
+  await expect(other).toHaveAttribute("data-overall", "problems");
+  await expect(other.locator('[data-check="expected"]')).toHaveAttribute("data-status", "fail");
+});
+
+test("report: an edited package is caught, in JSON and in CSV", async ({ page }) => {
+  await shieldOnce(page, "30");
+  const json = await prepareDownload(page, "JSON", false);
+  /* The totals come before the records in the file, so edit the amount inside the records */
+  const at = json.text.indexOf('"records"');
+  const edited = await openOnCheckPage(page, json.name, json.text.slice(0, at) + json.text.slice(at).replace('"amount": "30.00"', '"amount": "31.00"'));
+  await expect(edited).toHaveAttribute("data-overall", "problems");
+  await expect(edited.locator('[data-check="fingerprint"]')).toHaveAttribute("data-status", "fail");
+  await expect(edited.locator('[data-check="summary"]')).toHaveAttribute("data-status", "fail");
+  await expect(edited.getByText(/Do not rely on this package/)).toBeVisible();
+
+  const csv = await prepareDownload(page, "CSV", false);
+  expect(csv.text).toContain(`# fingerprint (SHA-256, covers account, period and records): ${csv.fingerprint}`);
+  expect(csv.text).not.toMatch(/"\d{1,3},\d{3}\.\d+"/);
+  const fine = await openOnCheckPage(page, csv.name, csv.text, csv.fingerprint);
+  await expect(fine).toHaveAttribute("data-overall", "consistent");
+  await expect(fine.locator('[data-check="derived"]')).toHaveAttribute("data-status", "ok");
+  const bad = await openOnCheckPage(page, csv.name, csv.text.replace('"30.00"', '"39.00"'));
+  await expect(bad).toHaveAttribute("data-overall", "problems");
+
+  const junk = await openOnCheckPage(page, "notes.txt", "hello, this is not a package");
+  await expect(junk).toHaveAttribute("data-overall", "unreadable");
+  await expect(junk.getByText("The file could not be read")).toBeVisible();
+});
+
+test("report: an encrypted package opens on the check page with its password, and nothing leaves the browser", async ({ page }) => {
+  await shieldOnce(page, "20");
+  const enc = await prepareDownload(page, "CSV", true);
+  expect(enc.name).toMatch(/\.csv\.encrypted\.json$/);
+  expect(enc.text).not.toContain("mock-0x");
+  const log = page.getByText(/CSV · 1 record · encrypted/);
+  await expect(log).toContainText(enc.fingerprint.slice(0, 12));
+
+  await page.goto("/verify/");
+  const seen: { url: string; method: string; body: string | null }[] = [];
+  page.on("request", (r) => seen.push({ url: r.url(), method: r.method(), body: r.postData() }));
+  await page.getByLabel("Package file").setInputFiles({ name: enc.name, mimeType: "application/json", buffer: Buffer.from(enc.text) });
+  await page.getByRole("button", { name: "Check package" }).click();
+  await expect(page.getByText("This package is encrypted. Enter its password.")).toBeVisible();
+  await page.getByLabel("Package password").fill("not the password");
+  await page.getByRole("button", { name: "Check package" }).click();
+  await expect(page.getByText("Wrong password, or the file was changed.")).toBeVisible();
+  await page.getByLabel("Package password").fill("a long enough passphrase");
+  await page.getByLabel("Fingerprint from the sender").fill(enc.fingerprint);
+  await page.getByRole("button", { name: "Check package" }).click();
+  const res = page.getByTestId("check-result");
+  await expect(res).toHaveAttribute("data-overall", "consistent");
+  await expect(res.getByText("Consistent, and it matches the fingerprint you were given")).toBeVisible();
+  /* Next.js prefetches page links by itself; what matters is that nothing leaves the origin or carries the file, the
+     password or the fingerprint */
+  for (const r of seen) {
+    expect(r.url.startsWith("http://localhost:4273/") || r.url.startsWith("blob:") || r.url.startsWith("data:"), r.url).toBe(true);
+    expect(["GET", "HEAD"], r.url).toContain(r.method);
+    expect(r.body, r.url).toBeNull();
+    for (const secret of ["a long enough passphrase", "not the password", enc.fingerprint, enc.name]) expect(decodeURIComponent(r.url), r.url).not.toContain(secret);
+  }
+  const stored = await page.evaluate(() => JSON.stringify(Object.fromEntries(Object.entries(localStorage))));
+  expect(stored).not.toContain("a long enough passphrase");
+});
+
+test("report: choosing dates changes what is in the package, and a bad range is explained", async ({ page }) => {
+  await shieldOnce(page, "30");
+  await page.goto("/app/keys/");
+  const stmt = page.getByRole("region", { name: "Prepare a package" });
+  await expect(stmt.getByText("1 · 30.00 USDG")).toBeVisible();
+  await stmt.getByRole("radio", { name: /Choose dates/ }).check();
+  await stmt.getByLabel("From (UTC date)").fill("2999-01-01");
+  await expect(stmt.locator('dl[aria-label="What is in this package"]')).toContainText("0");
+  await expect(stmt.getByText("1 · 30.00 USDG")).toHaveCount(0);
+  await stmt.getByLabel("To (UTC date)").fill("2998-01-01");
+  await expect(stmt.getByText("The start date is after the end date.").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Prepare package" })).toBeDisabled();
+});
+
 test("geoblock: US is blocked, view-only disables actions", async ({ page }) => {
   await page.goto("http://localhost:4274/app/shield/");
   await expect(page.getByRole("heading", { name: "This interface is not available in your region." })).toBeVisible();
@@ -175,7 +318,7 @@ test("keyboard: skip link, dialog closes on Escape and returns focus", async ({ 
 
 test("no horizontal scroll at 360px and a mock banner on every app screen", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  for (const r of ["/", "/app/shield/", "/app/transfer/", "/app/unshield/", "/app/activity/", "/app/keys/", "/app/settings/", "/legal/terms/", "/legal/privacy/", "/legal/disclosures/", "/styleguide/", "/missing-page/"]) {
+  for (const r of ["/", "/app/shield/", "/app/transfer/", "/app/unshield/", "/app/activity/", "/app/keys/", "/app/settings/", "/verify/", "/legal/terms/", "/legal/privacy/", "/legal/disclosures/", "/styleguide/", "/missing-page/"]) {
     await page.goto(r);
     const sw = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(sw, r).toBeLessThanOrEqual(360);

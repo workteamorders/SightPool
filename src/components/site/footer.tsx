@@ -12,6 +12,7 @@ const COLS = [
       { href: "/#how", label: "How it works" },
       { href: "/app/shield/", label: "Open the preview" },
       { href: "/app/keys/", label: "Disclosure package" },
+      { href: "/verify/", label: "Check a package" },
       { href: "/app/settings/", label: "Settings and status" },
     ],
   },

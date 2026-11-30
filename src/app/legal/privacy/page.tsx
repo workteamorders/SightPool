@@ -12,7 +12,7 @@ export default function Page() {
         <ul>
           <li>Your Terms answer and its version.</li>
           <li>Mock balances, notes, activity and form drafts.</li>
-          <li>An export log: time, format and record count of disclosure packages. Never their content or password.</li>
+          <li>An export log of disclosure packages: time, format, record count, whether it was encrypted and the first 12 characters of its fingerprint. Never their content or password.</li>
         </ul>
         <p>You can clear mock data in Settings, or clear site data in your browser.</p>
       </section>

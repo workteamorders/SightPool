@@ -27,7 +27,7 @@ node e2e/serve.cjs         # local preview on :4173, emulates /api/geo and /api/
 | Command | What it proves |
 |---|---|
 | `pnpm typecheck` | Strict TypeScript, no `any`. |
-| `pnpm test` | 47 unit tests: resolveMode, previewFee, amount parsing, mock pool (all outcomes), screening, disclosure encryption round trip, geo fail-closed, RPC relay, allowlist checksums. |
+| `pnpm test` | 57 unit tests: resolveMode, previewFee, amount parsing, mock pool (all outcomes), screening, disclosure encryption round trip, package totals, fingerprint and the edit checks (`tests/report.test.cjs`), geo fail-closed, RPC relay, allowlist checksums. |
 | `pnpm e2e` | 14 Playwright tests on the static build: flows, every forced outcome, geoblock (US, missing header, restricted list), Terms gate, keyboard and focus return, 360px overflow, no client mode override. Set `CHROME_PATH` if Playwright's browser is not installed. |
 | `pnpm brand:check` | The product name appears only in `config/brand.ts`. |
 | `pnpm copy:check` | No forbidden claims ("untraceable", "anonymous", "safe", "audited"…), denials allowed. |
@@ -63,10 +63,10 @@ The hero background is decorative and starts after the page has loaded. Ways to 
 config/       brand.ts (only place for the name), env.ts (typed placeholders), allowlist.ts, chain.ts, abis.ts, facts.ts
 functions/    Cloudflare Pages Functions: /api/geo, /api/rpc
 src/server/   geo.ts, rpc.ts (handlers shared by functions and tests)
-src/lib/      mode, fee, format, storage, screening, disclosure, rpc-client, pool/{types,mock,flow}
+src/lib/      mode, fee, format, storage, screening, disclosure, report, rpc-client, pool/{types,mock,flow}
 src/styles/   tokens.css (every visual value)
 src/components/ui, site, app, styleguide
-src/app/      /, /app/{shield,transfer,unshield,activity,keys,settings}, /legal/{terms,privacy,disclosures}, /styleguide, 404
+src/app/      /, /app/{shield,transfer,unshield,activity,keys,settings}, /verify, /legal/{terms,privacy,disclosures}, /styleguide, 404
 docs/         GATE-X.md (verification evidence), DECISIONS.md, INTEGRATION-FUTURE.md, BRIEF.md
 tests/        node:test unit tests     e2e/   Playwright + preview server
 ```
